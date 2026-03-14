@@ -1,0 +1,942 @@
+---
+title: "Case 2 - ELab"
+author: "Aknur Kuandykova, Anna Mitchell, Demir Yunus, Nina Durowicz"
+date: "2025-04-16"
+output: 
+  rmdformats::material:
+  highlight: tango
+  code_folding: hide
+---
+
+**This is a Case 2 report analysis in RStudio. Our job was to work in a team and analyze the COMPUSTAT dataset, which involves yearly data (years: 2000-2024) for numerous publicly listed companies active in the Retail Industry.**
+
+This Case consisted of two parts. **Part I**: Aggregating the data and estimating cross-sectional models to assess how specific aspects relate to performance and **Part II**: Time-series variation with lead and lag variables to evaluate past marketing decisions consequences on future Tobin’s Q and ROS.
+
+# CASE 1 {.tabset}
+## PART 1 {.tabset}
+### Import dataset
+
+```{r}
+library(dplyr)
+library(ggplot2)
+library(corrplot)
+library(tidyr)
+
+sicdatas <- read.csv("/Users/annamitchell/Desktop/maastricht/S2P2/eLab/Cases/sicdatas.csv")
+```
+
+### Select the SIC codes 
+
+The code filters for the previously specified sic_codes in the variable sic. 
+```{r}
+sic_codes <- c(5600, 5621, 5651, 5661, 5900, 5912, 5940, 5944, 5945, 5960)
+
+sic_filtered <- sicdatas %>%
+  filter(sic %in% sic_codes)
+```
+We filtered the data with SIC codes, given in the case1 file on canvas, relevant to our team number 2.
+
+### Getting a feel for the dataset {.tabset}
+#### Years of data per firm
+
+The code first groups the sic_filtered by conmlm then summarizes the fyears into a new variables and then arranges it in a descending order by this new variable. 
+```{r}
+years_per_firm <- sic_filtered %>%
+  group_by(conml) %>%
+  summarise(nb_years = n_distinct(fyear)) %>%
+  arrange(desc(nb_years))
+
+years_per_firm
+```
+
+--> **We can conclude that we have data for all years by company.**
+Now we have the data for all years per company.
+
+#### Missing values?
+The code looks for missing values in the specific sic codes. 
+```{r}
+missing_summary <- sapply(sic_filtered, function(x) sum(is.na(x)))
+missing_summary
+```
+--> At a first glance we notice that for some of the variables we have no missing variables, which is really good. But when we do have missing variables in different columns they are present in quite a big quantity. For example XAD, EMP, PRCC_F and CSHO had the most amount of missing variables. With Advertising expenditures (XAD) having the most at 570.
+
+
+#### Firms
+
+Since our dataset was so large, we were allocated sic codes to look into. Sic codes indicate companies that sell similar or the same level products, each sic code indicating a different market sector. The ones that were relevant for our group corresponded to the following sectors.  
+
+**5600**: Apparel
+
+**5621**: Woman's Clothing
+
+**5651**: Family Clothing Store
+
+**5661**: Shoe Store
+
+**5900**: Miscellaneous Retail 
+
+**5912**: Drug and Proprietary Stores
+
+**5940**: Misc Shopping Goods Stores
+
+**5960**: Nonstore Retailers
+
+**5944**: Jewelry Stores
+
+**5945**: Hobby, Toy, and Game Shops
+
+We can notice that all of the companies mentioned above are within the Retail sector, with an emphasis on apparel, accessories and miscellaneous consumer goods.
+
+
+## PART 2 {.tabset}
+
+### Table with descriptive values per variable
+
+The code filters for the numeric variables in the dataset and creates a summary of these. 
+```{r}
+sic_filtered %>%
+  select(where(is.numeric)) %>%
+  summary()
+```
+
+**Are all values consistent with common sense?**
+
+**ni** : Very big loss, could it be a mistake? / <br>
+**Sale** : 0 sales is probably problem / <br>
+**xad** : Extremely high, intensive advertising or anomaly? / <br>
+**xsga** : Very high compared with the median / <br>
+**emp** : 0 employees is probably a problem / <br>
+**prcc_f** : This price is extremely low <br>
+
+### What do we do with those values?
+
+Having large quantities of missing values in the data set is not good because we cannot get an accurate read of the data and can make incorrect generalizations. Which is why it is important to input in place of those observations a similar kind of input to make all the other observations from that row still valuable. We did that by replacing the missing values with the mean of the other available values in each sic code. 
+
+The code begins with creating a new variable, numeric_vars. We then filter for missing values and replace those with the means of that variable. 
+```{r}
+numeric_vars <- c("at", "ni", "sale", "xad", "xsga", "emp",
+                  "csho", "prcc_f", "act", "lct", "dltt", "ceq")
+
+sic_filtered_clean <- sic_filtered %>%
+  group_by(sic) %>%
+  mutate(across(all_of(numeric_vars), ~ ifelse(is.na(.), mean(., na.rm = TRUE), .))) %>%
+  ungroup()
+```
+
+Then we created boxplots for all numeric variables after missing values have been replaced. The code extract the names of all numeric variables, and then loops it through each numeric variable and generate a boxplot. The first three variables (gvkey, sic, fyear) were taken out of this since they are not that relevant in terms of visualizing outliers and do not contribute  much to our further analysis.
+
+```{r}
+num_vars <- sic_filtered_clean %>%
+  select(where(is.numeric)) %>%
+  names()%>% 
+  .[-c(1:3)]
+
+for (var in num_vars) {
+  print(
+    ggplot(sic_filtered_clean, aes_string(y = var)) +
+      geom_boxplot(fill = "lightblue") +
+      labs(title = paste("Boxplot of", var), y = var) +
+      theme_minimal())}
+```
+This has worked great for our code, so now the dataset that had missing values is filled in with similar values. Even though at first we thought to replace the missing observations with the mean of all the observations available for that specific column-variable. Without accounting for possible variations within each company, like prices are set differently in retail stores than jewlery and so as instructed we took a different approach to mitigate this problem. We filtered the data to separate or group our companies by sic codes which therefore group the companies by similar departments or similar products that they offer or sell. This way when we replace the missing variables, we can account for the problem of new variables being more accurate to the different departments. 
+
+We also illustrated via boxplots the variables now without missing variables to get a feeling for where we still have outliers and understand what this means for our dataset. The boxplots illustrate what we have said before but now visually. Dltt: outliers here indicate the presence of companies that have big amount of long term debt which is consistent with the norm as most companies have long term debt over the course of 1-2 years for growth purposes. However there is a noticeable gap right in the middle of the barplot and a few in between the extreme outliers. The majority of the outliers are concentrated near the median. To some extent for a dataset that include such a large variety of companies across different and completely different economical sectors it is normal to see some outliers that reach even in millions such large lengths and some that choose to take out smaller loans. But ideally a loan shouldn't be larger than revenue. 
+
+this explanation of presence of large companies and small companies is relevant and explain the gaps in all the other variables as well. 
+
+Visually what stood out was sales, because previously it wasn't clear really how many start up or smaller companies was there to give us such low mean and median and then jump to such high maximum. So visually we see that there are plenty of outliers, explained by presence of bigger companies and low median and mean explained by presence of start up companies. 
+
+### Create new variables  {.tabset}
+**According to instructions in Table 2** 
+
+The code follows the instructions given in Table 2 to transform the data into the new variables. 
+```{r}
+sic_filtered_clean <- sic_filtered_clean %>%
+  mutate(
+    tobins_q = ifelse(at != 0, (at + (csho * prcc_f) - ceq) / at, NA),
+    ros = ifelse(sale != 0, ni / sale, NA),
+    ad_intensity = ifelse(sale != 0, xad / sale, NA),
+    marketing_investment = ifelse(at != 0, xsga / at, NA),
+    firm_size = ifelse(emp > 0, log(emp), NA),
+    liquidity = ifelse(lct != 0, act / lct, NA),
+    leverage = ifelse(at != 0, dltt / at, NA))
+```
+**Tobins_q** = Equals the market value of a company divided by its assets' replacement cost. <br>
+**ROS** = Firm’s net income (in $ millions) divided by its gross sales (in $ millions). <br>
+**ad_intensity** = Advertising expenditures / Sales <br>
+**marketing_investment** = Marketing expenditures / total assets <br>
+**firm_size** = Because of the skewness of this variable, take the natural logarithm of the number of employees. <br>
+**liquidity** = Current assets / current liabilities <br>
+**leverage** = Debt/assets
+
+We used a similar scheme where we gave each column of each sic code a mean of all the variables and input those in the missing values place. However in this instance we did that to new variables. 
+
+```{r}
+new_vars <- c("tobins_q", "ros", "ad_intensity", "marketing_investment",
+              "firm_size", "liquidity", "leverage")
+```
+
+#### Validating New Variables - Missing Values 
+
+The code checks the new variables for missing values. If any are found, they are replaced with the mean.
+```{r}
+sapply(sic_filtered_clean[new_vars], function(x) sum(is.na(x)))
+
+sic_filtered_clean <- sic_filtered_clean %>%
+  group_by(sic) %>%
+  mutate(across(all_of(new_vars), ~ ifelse(is.na(.), mean(., na.rm = TRUE), .))) %>%
+  ungroup()
+```
+
+#### Validating New Variables - Outliers
+
+The code checks the new variables for outliers and inconsistencies using boxplots.
+```{r}
+for (var in new_vars) {
+  print(
+    ggplot(sic_filtered_clean, aes_string(y = var)) +
+      geom_boxplot(fill = "orange") +
+      labs(title = paste("Boxplot of", var), y = var) +
+      theme_minimal())}
+```
+
+#### Validating New Variables - Non-finite Values (optional)
+```{r}
+sic_filtered_clean <- sic_filtered_clean %>%
+  filter(if_all(all_of(new_vars), is.finite))
+```
+
+#### Overview 
+All newly created variables (Tobin's Q, ROS, Ad Intensity, etc.) were checked for:
+
+* Missing values
+  + Replaced by the mean of each variable, consistent with prior data cleaning steps.
+
+* Inconsistencies:
+
+  + Values such as division by 0 or log(0) were handled via previous cleaning.
+
+  + After replacing missing values and ensuring no division by 0, variables are now interpretable.
+
+* Outliers:
+
+  + Boxplots revealed some extreme values (e.g., ad_intensity, firm_size, leverage).
+
+  + These were not removed as they may reflect actual business conditions (e.g., a large company with high marketing budget).
+
+  + They will be monitored and interpreted carefully in future analyses (correlation, hypothesis testing).
+  
+**We see illustrated here our target variables that we now added to the dataset, created by dividing our variables by others.**
+
+**Tobin's Q**: Concentrated near 0.0 to 0.4 (low market valuation relative to assets).<br>
+**ROS**: Extreme outliers (down to -300)  explained by firms with near-zero sales (sale = 0) or large losses (ni < 0) indicate. <br>
+**Ad intensity and Marketing Expenses**: Symmetric around 0.0 (illogical for ad spend).  Marketing spend (xsga) should be positive; outliers may reflect industry extremes (e.g., tech firms with high SG&A. <br>
+**Firm size**:Firm size: Negative values imply some firms have fewer than 1 employee (after log-transform), which could represent freelancers, shell companies, or reporting errors. Since the majority of our database contains smaller companies that have already a smaller set of employees, especially at the start could contain 0 employees but then progressively increase their firm size or shorten it. This change can be due to financial factors that usually in firms cause mass lay offs bringing the value down to negatives including the freelancers or external outsourced professions or experts.<br>
+**Liquidity**: The symmetric spread around 0.0 is impossible (liquidity ratios should be ≥0). Likely caused by firms with zero liabilities (lct = 0) or negative current assets (act), which need investigation.<br>
+**Leverage**: Outliers (up to 20) indicate highly indebted firms or those with negligible assets. These extreme values could skew analysis—consider capping leverage at a realistic threshold (e.g., 5).<br>
+
+### Variables of interest
+The code begins by creating a new data frame with the newly specified variables. Then, summary statistics are used to get a feeling for the variables.  
+```{r}
+vars <- new_vars
+
+summary_table <- sic_filtered_clean %>%
+  summarise(across(all_of(vars),
+                   list(mean = ~mean(.),
+                        sd = ~sd(.),
+                        count = ~n()),
+                   .names = "{.col}_{.fn}"))
+
+summary_table
+```
+
+Then we created
+1. Pie chart - categorizes the firms by ROS (positive / negative).
+```{r}
+sic_filtered_clean <- sic_filtered_clean %>%
+  mutate(ros_group = ifelse(ros >= 0, "Positive ROS", "Negative ROS"))
+
+ggplot(sic_filtered_clean, aes(x = "", fill = ros_group)) +
+  geom_bar(width = 1) +
+  coord_polar("y") +
+  labs(title = "Proportion of Firms by ROS Sign") +
+  theme_void()
+```
+
+2. Histogram - Firm size distribution.
+```{r}
+ggplot(sic_filtered_clean, aes(x = firm_size)) +
+  geom_histogram(bins = 30, fill = "orange", color = "black") +
+  labs(title = "Distribution of Firm Size (log of employees)", x = "Firm Size") +
+  theme_minimal()
+```
+
+Preparation: create a "firm size" categorical variable.
+```{r}
+sic_filtered_clean <- sic_filtered_clean %>%
+  mutate(size_group = case_when(
+    firm_size < 2.5 ~ "Small",
+    firm_size < 3.5 ~ "Medium",
+    TRUE ~ "Large"))
+```
+
+3. Boxplot - ROS by SIC code.
+```{r}
+ggplot(sic_filtered_clean, aes(x = as.factor(sic), y = ros)) +
+  geom_boxplot(fill = "skyblue") +
+  labs(title = "ROS by SIC Code", x = "SIC", y = "Return on Sales") +
+  theme_minimal()
+```
+
+4. Barplot - mean Tobin’s Q by SIC.
+```{r}
+ggplot(sic_filtered_clean, aes(x = as.factor(sic), y = tobins_q)) +
+  stat_summary(fun = mean, geom = "bar", fill = "lightgreen") +
+  labs(title = "Average Tobin’s Q by SIC", x = "SIC", y = "Tobin’s Q") +
+  theme_minimal()
+```
+
+5. Histogram - liquidity.
+```{r}
+ggplot(sic_filtered_clean, aes(x = liquidity)) +
+  geom_histogram(bins = 30, fill = "orange", color = "black") +
+  labs(title = "Distribution of Financial Liquidity", x = "Liquidity", y = "Count") +
+  theme_minimal()
+```
+
+6. Scatterplot - ROS vs Advertising Intensity.
+```{r}
+ggplot(sic_filtered_clean, aes(x = ad_intensity, y = ros)) +
+  geom_point(alpha = 0.6) +
+  labs(title = "ROS vs Advertising Intensity", x = "Advertising Intensity", y = "ROS") +
+  theme_minimal()
+```
+
+7. Histogram - Leverage
+```{r}
+ggplot(sic_filtered_clean, aes(x = leverage)) +
+  geom_histogram(bins = 30, fill = "purple", color = "black") +
+  labs(title = "Distribution of Leverage", x = "Leverage", y = "Count") +
+  theme_minimal()
+```
+
+8. Pie chart - firm size group distribution.
+```{r}
+ggplot(sic_filtered_clean, aes(x = "", fill = size_group)) +
+  geom_bar(width = 1) +
+  coord_polar("y") +
+  labs(title = "Firm Size Distribution") +
+  theme_void()
+```
+
+Preparation: create a "liquidity group" categorical variable.
+```{r}
+sic_filtered_clean <- sic_filtered_clean %>%
+  mutate(liquidity_group = case_when(
+    liquidity < 1 ~ "Low",
+    liquidity < 2 ~ "Medium",
+    TRUE ~ "High"))
+```
+
+9. Scatterplot - ROS vs Firm Size.
+```{r}
+ggplot(sic_filtered_clean, aes(x = firm_size, y = ros)) +
+  geom_point(alpha = 0.6) +
+  labs(title = "ROS vs Firm Size", x = "Firm Size (log)", y = "Return on Sales") +
+  theme_minimal()
+```
+
+10. Histogram - Advertising Expenses (xad).
+```{r}
+ggplot(sic_filtered_clean, aes(x = xad)) +
+  geom_histogram(bins = 30, fill = "pink", color = "black") +
+  labs(title = "Distribution of Advertising Expenses", x = "xad", y = "Count") +
+  theme_minimal()
+```
+
+11. Boxplot - Leverage by SIC.
+```{r}
+ggplot(sic_filtered_clean, aes(x = as.factor(sic), y = leverage)) +
+  geom_boxplot(fill = "gold") +
+  labs(title = "Leverage by SIC Code", x = "SIC", y = "Leverage") +
+  theme_minimal()
+```
+
+12. Density plot - ROS.
+```{r}
+ggplot(sic_filtered_clean, aes(x = ros)) +
+  geom_density(fill = "lightcoral", alpha = 0.6) +
+  labs(title = "Density Plot of ROS", x = "Return on Sales") +
+  theme_minimal()
+```
+
+Proportion of Firms by ROS Sign:  Ratio of profitable (Positive ROS) vs. unprofitable (Negative ROS) firms. Quickly reveals the financial health of your sample—if most firms are unprofitable, this could indicate industry-wide challenges or data quality issues (e.g., incorrect ni or sale values). 
+
+Firm Size distribuition: Few firms with very large sizes (>4 on log scale = ~50+ employees). However most of the dataset is concentrated on smaleler sized firms given by the skeweness to the right. And the jump to the large firm employee count tells us that even thought there is such a small amount of them they are significanlty larger than the majority present here. To explain the negative numbers we have on the graph, taking the natural log (ln(emp)) of employee counts. For firms with fewer than 1 employee (e.g., emp = 0.02 → ln(0.02) ≈ -4), the log transform produces negative numbers.
+
+
+ ROS by SIC Code: Tells us which industries are most profitable by sic codes. 5912 has the highest for return on investment which is the Drug and Proprietary Stores sectors. Followed by 5900 which is the Miscellaneous Retail departments and 5960- Non store Retailers which both have more or less the same roc levels but with 5960 having more extreme outliers. All the other sic codes perform about the same on the ROC. The selected top performers indicate to us that the Drug and Proprietry goods, as well as non store retailers and miscellaneous retailers do the best. We did not expect this outcome as the two last categories do not really indicate any specific product sectors and therefor we thought would bring the least customer value and in return less ROC. This generalization could include a variety of products since it is so non specific. More needs to be looked and investigated on this sector.  
+
+Average Tobin Q by SIC: reveals significant industry-specific variations in Tobin’s Q (market-to-asset ratio) : SIC 5912 and 5945 show the highest averages (Q > 5), suggesting strong market confidence or intangible assets (e.g., brands). SIC 5600 (non store retailers) and 5661 (footwear) cluster near Q = 0–2, indicating undervaluation or asset-heavy structures.SIC 5900 (miscelanious retail ) has moderate Q (~5)
+ 
+ Distribuition of Advertising Expenses- Financial Liquidity- Leverage: shows us that most firms we have spend little to no money on advertising.  
+ 
+Roc vs Firm size: The higher the Firm the higher the ROC: Leverage by ROS Sign: we see that the the sic codes with the highest leverage are 5900, 5945, 5621 and 5940.  
+ 
+ Density Plot: The density rise near -300% ROS reveals many firms with severe losses. A small bump near 0% to +100% ROS shows a few profitable firms. We can say that our data set is still ran by unsuccessful firms or firms who consisently have been having financial setbacks. 
+ 
+ Leverage by ROS Sign: we see that the the sic codes with the highest leverage are 5900, 5945, 5621 and 5940. 
+
+### Correlation Analysis
+
+The code begins by selecting the relevant numerical variables. It then computes a correlation matrix. 
+```{r}
+vars_of_interest <- c("tobins_q", "ros", "ad_intensity", "marketing_investment",
+                      "firm_size", "liquidity", "leverage")
+
+cor_matrix <- cor(sic_filtered_clean[vars_of_interest], use = "complete.obs", method = "pearson")
+
+corrplot(cor_matrix, method = "number", type = "upper", tl.col = "darkblue", tl.srt = 45)
+options(scipen = 999)
+
+print(round(cor_matrix, 2)) 
+```
+
+**A correlation matrix was created for the 7 main variables.** <br>
+The following relationships were observed:<br>
++ Tobin's Q is positively correlated with marketing_investment (plausible hypothesis: more marketing investment → better valuation).<br>
++ ROS and ad_intensity are negatively correlated.<br>
++ firm_size is correlated with xad or xsga (logic: larger firm = more expenditure).<br>
++ Correlation > 0.8 → ROS and Ad intensity. This might be an indicate of multicollinearity. <br>
+
+Correlations will be used in subsequent analyses (regression or hypothesis testing).
+
+### Differences accross industries {.tabset}
+#### Average Advertising Expenditures
+
+The code uses a One-way ANOVA test to identify whether advertising expenditures differ by industry. 
+```{r}
+anova_result <- aov(xad ~ as.factor(sic), data = sic_filtered_clean)
+summary(anova_result)
+
+anova_result2 <- aov(ad_intensity ~ as.factor(sic), data = sic_filtered_clean)
+summary(anova_result2)
+```
+xad gives the Gross Advertising Expenditure <br>
+To see if certain industries spend more in absolute terms, which answers the question
+but we also did ad_intensity (result 2) : Expenditure as a proportion of sales to compare advertising efforts relative to size
+
+**Null hypothesis** (H₀): the industries have the same average advertising expenditure. <br>
+**Alternative hypothesis** (Ha): the industries have different average advertising expenditures. <br>
+**Result**: The p-value of the test is less than 0.05 → we reject H₀.
+
+There are therefore significant differences in advertising levels across industries.
+This can be explained by the nature of the products sold (some sectors rely more on marketing than others, such as food or luxury).
+
+#### Financial liquidity
+
+The code uses an ANOVA test to identify whether financial liquidity differs by industry. 
+```{r}
+anova_liquidity <- aov(liquidity ~ as.factor(sic), data = sic_filtered_clean)
+summary(anova_liquidity)
+```
+An ANOVA test was performed to analyse the differences in financial liquidity (liquidity = act/lct) between the different industries (sic).
+
+**Null hypothesis** (H₀): average liquidity is identical across all industries. <br>
+**Alternative hypothesis** (Ha): average liquidity is not the same across all industries. <br>
+**Result**: the p-value of the test is < 0.05 → we reject the null hypothesis.
+
+Therefore there is a statistically significant difference in liquidity between business sectors.
+This may reflect differences in financial management models: some sectors (e.g. food) operate with more stock or short-term debt, while others keep more cash.
+
+#### Tobin’s Q
+
+The code uses an ANOVA test to identify whether Tobin's Q differs by industry. 
+```{r}
+anova_tobinsq <- aov(tobins_q ~ as.factor(sic), data = sic_filtered_clean)
+summary(anova_tobinsq)
+```
+An ANOVA test was conducted to compare Tobin's Q values between industries.
+
+**Null hypothesis** (H₀): the average value of Tobin's Q is the same across all industries.<br>
+**Alternative hypothesis** (Ha): the average value of Tobin's Q is different across all industries.<br>
+**Result**: if the p-value is < 0.05, we reject H₀.
+
+Since the p-value is above the significance level, we then conclude that some industries have similar stock market valuations, which can be explained by:
+similar growth expectations, similarities in profitability or investment strategy, or market perception (trendy vs. stable sectors).
+
+#### Return on Sales
+
+The code uses an ANOVA test to identify whether ROS differs by industry. 
+```{r}
+anova_ros <- aov(ros ~ as.factor(sic), data = sic_filtered_clean)
+summary(anova_ros)
+```
+An ANOVA test was carried out to compare the Return on Sales (ros) between the different sectors (sic).
+
+**Null hypothesis** (H₀): industries have the same average level of profitability.<br>
+**Alternative hypothesis** (H₀): industries have the same average level of profitability.<br>
+**Result**: the p-value of the test is < 0.05 → we reject the null hypothesis.
+
+We conclude that some industries are significantly more profitable than others.
+This difference may come from variable cost structures, different pricing strategies, or the nature of the product/service sold (higher or lower margin).
+
+## Conclusion
+
+We explored a subset of the COMPUSTAT retail dataset, focusing on firms operating under our assigned SIC codes. After importing and cleaning the data in R, we assessed the number of data years per firm and identified missing values that may result from firm-specific changes. Descriptive statistics and visualizations helped us understand variable distributions and flagged inconsistencies, such as extremely high advertising expenditures or very low employee counts. We then created new variables like Tobin’s Q, Return on Sales, and advertising intensity, validating them for consistency with common sense and outliers. For each new metric, we reported central tendencies and distributions using histograms, boxplots, and scatterplots. Correlation analysis revealed expected patterns for example a moderate correlation between firm size and marketing investment—with no severe multicollinearity. Hypothesis tests showed that advertising intensity and Tobin’s Q significantly differ across industry categories, implying structural distinctions in marketing strategy and firm valuation. However, financial liquidity did not significantly vary, suggesting operational similarities in current asset management across firms. Overall, this analysis was able to identify the different drivers of a firm’s performance and will help provide a structured basis for actionable marketing recommendations in Case 2.
+
+
+# CASE 2 { .tabset}
+## PART 1 { .tabset}
+
+### Aggregate Dataset
+
+```{r}
+sic_filtered_nogvkey <- sic_filtered_clean %>%
+  select(-gvkey)
+
+sic_aggregated_full <- sic_filtered_nogvkey %>%
+  group_by(conml) %>%
+  summarise(
+    # Keep first available fyear and sic as representative (e.g., for industry dummy)
+    fyear = first(fyear),
+    sic = first(sic),
+    across(where(is.numeric) & !any_of(c("fyear", "sic")),
+           ~mean(.x, na.rm = TRUE)),
+    .groups = "drop")
+
+head(sic_aggregated_full)
+```
+
+
+#### Create SIC Code Dummies
+
+WHY: To represent industries in the regression models using dummy variables
+```{r}
+sic_aggregated_full <- sic_aggregated_full %>%
+  mutate(
+    Apparel = ifelse(sic == 5600, 1, 0),
+    Womans_Clothing = ifelse(sic == 5621, 1, 0),
+    Family_Clothing_Store = ifelse(sic == 5651, 1, 0),
+    Shoe_Store = ifelse(sic == 5661, 1, 0),
+    Miscellaneous_Retail = ifelse(sic == 5900, 1, 0),
+    Drug_and_Proprietary_Stores = ifelse(sic == 5912, 1, 0),
+    Misc_Shopping_Goods_Stores = ifelse(sic == 5940, 1, 0),
+    Jewelry_Stores = ifelse(sic == 5944, 1, 0),
+    Hobby_Toy_and_Game_Shops = ifelse(sic == 5945, 1, 0),
+    Nonstore_Retailers = ifelse(sic == 5960, 1, 0))
+
+head(sic_aggregated_full)
+```
+
+
+### Econometric Model (LaTeX)
+
+#### Model Specification
+We specify the two linear regression models below, using LaTeX notation for clarity.
+
+#### Model 1: Tobin's Q
+$$
+\begin{multline}
+TobinQ_i = \beta_0 + \beta_1 \cdot AdIntensity_i + \beta_2 \cdot MarketingInvest_i \\
++ \beta_3 \cdot FirmSize_i + \beta_4 \cdot Liquidity_i + \beta_5 \cdot Leverage_i 
++ \sum_{j=1}^{J} \gamma_j \cdot IndustryDummy_{ij} + \varepsilon_i
+\end{multline}
+$$
+
+#### Model 2: Return on Sales (ROS)
+
+$$
+\begin{aligned}
+ROS_i =\ & \beta_0 + \beta_1 AdIntensity_i + \beta_2 MarketingInvest_i + \beta_3 FirmSize_i \\
+        & + \beta_4 Liquidity_i + \beta_5 Leverage_i + \sum_{j=1}^{J} \gamma_j IndustryDummy_{ij} + \varepsilon_i
+\end{aligned}
+$$
+
+Where:  
+- \( i \) indexes firms,
+- \( \beta_k \) are_the regression coefficients,  
+- \( \varepsilon_i \) is the error term,  
+- \( IndustryDummy_{ij} \) is a dummy variable for SIC industry \( j \).
+\end{align*}
+
+
+### Correlation table on the aggregated (cross-sectional) data
+WHY: To assess multicollinearity before running the regression models
+```{r}
+vars_case2 <- c("tobins_q", "ros", "ad_intensity", "marketing_investment",
+                "firm_size", "liquidity", "leverage")
+
+
+cor_matrix_case2 <- cor(sic_aggregated_full[vars_case2], use = "complete.obs", method = "pearson")
+
+corrplot(cor_matrix_case2, method = "number", type = "upper", tl.col = "blue", tl.srt = 45)
+
+print(round(cor_matrix_case2, 2))
+```
+
+WHY
+Before estimating the regression models, it is important to check for potential multicollinearity issues between the independent variables. High correlations (typically above 0.8) can distort the results of linear regression and lead to unreliable coefficient estimates.
+
+HOW
+We create a correlation matrix using the aggregated dataset, focusing only on the continuous variables that will be included as predictors: Advertising Intensity, Marketing Investments, Firm Size, Liquidity, and Leverage. Industry dummy variables are not included because they are binary variables (0/1).
+
+WHAT
+The correlation matrix will reveal if any variables are highly correlated with each other. If strong correlations are found, we may need to exclude one of the correlated variables from the regression model to avoid multicollinearity.
+
+
+### Variable Selection Decision
+
+During the correlation analysis, we found a very strong negative correlation (-0.96) between Advertising Intensity (`ad_intensity`) and Return on Sales (`ros`). Including both variables in the same regression model would likely result in multicollinearity, which can distort the estimation of regression coefficients and reduce the reliability of the model. 
+
+Therefore, we decided to **exclude `ad_intensity` from the regression model where ROS is the dependent variable**. In the regression model for Tobin’s Q, we retain all variables, as no severe correlations were detected.
+
+
+$$
+ROS_i = \beta_0 + \beta_1 \cdot MarketingInvest_i + \beta_2 \cdot FirmSize_i + \beta_3 \cdot Liquidity_i + \beta_4 \cdot Leverage_i + \sum_{j=1}^{J} \gamma_j \cdot IndustryDummy_{ij} + \varepsilon_i
+$$
+
+
+### Regression model
+
+#### Tobin's Q
+```{r}
+cat("TobinsQ")
+model_tobinq <- lm(tobins_q ~ ad_intensity + marketing_investment +
+                     firm_size + liquidity + leverage +
+                     Apparel + Womans_Clothing + Family_Clothing_Store +
+                     Shoe_Store + Miscellaneous_Retail + Drug_and_Proprietary_Stores +
+                     Misc_Shopping_Goods_Stores + Jewelry_Stores +
+                     Hobby_Toy_and_Game_Shops,
+                   data = sic_aggregated_full)
+
+summary(model_tobinq)
+```
+
+#### ROS
+
+NOTE: ad_intensity is excluded due to high correlation with ROS
+```{r}
+cat("ROS")
+model_ros <- lm(ros ~ marketing_investment +
+                  firm_size + liquidity + leverage +
+                  Apparel + Womans_Clothing + Family_Clothing_Store +
+                  Shoe_Store + Miscellaneous_Retail + Drug_and_Proprietary_Stores +
+                  Misc_Shopping_Goods_Stores + Jewelry_Stores +
+                  Hobby_Toy_and_Game_Shops,
+                data = sic_aggregated_full)
+
+summary(model_ros)
+```
+
+#### Avoiding the Dummy Variable Trap
+
+In our regression model, we initially included all industry dummy variables (one for each SIC code). However, this resulted in a "dummy variable trap", which occurs when all dummy categories are included in a regression model, causing perfect multicollinearity.
+
+This issue was visible in the output as one of the dummy variables (`Nonstore_Retailers`) returned `NA` for all its coefficient values. This means the variable was automatically removed by R due to perfect linear dependence on the other dummy variables.
+
+To resolve this, we manually excluded `Nonstore_Retailers` from the model. By doing so, it becomes the reference category, and the coefficients of the other dummy variables can now be interpreted **relative to this group**.
+
+
+### i
+#### Model Quality and Overall Fit
+
+We evaluated two regression models: one with Tobin’s Q as the dependent variable, and another with Return on Sales (ROS) as the dependent variable.
+
+For the Tobin’s Q model, the F-statistic is **4.682** with a **p-value < 0.001**, indicating that the model is globally significant. The **R-squared is 0.2478**, and the **adjusted R-squared is 0.1948**, meaning that approximately 25% of the variance in Tobin’s Q is explained by the predictors. This level of fit is considered modest but acceptable in the context of business data, where firm performance is influenced by many unobserved factors.
+
+For the ROS model, the F-statistic is **2.348** with a **p-value of 0.0062**, so the model is also statistically significant at the 1% level. However, the **R-squared is 0.1324**, and the **adjusted R-squared is only 0.076**, indicating that only around 13% of the variance in ROS is explained by the included variables. Although this fit is relatively low, it is still interpretable and not uncommon in social science and marketing studies.
+
+In conclusion, both models are statistically significant overall, with the Tobin’s Q model showing a stronger fit compared to the ROS model.
+
+### ii
+#### Interpretation of the Regression Coefficients
+
+#### Tobin’s Q Model:
+Among all predictors, only **Marketing Investment** is statistically significant (p < 0.001). Its coefficient is **0.3732**, indicating that an increase in marketing investment (relative to total assets) is associated with a higher Tobin’s Q. This suggests that the stock market rewards firms that invest more in marketing, potentially because these investments are perceived as value-creating.
+
+None of the other variables (including advertising intensity, firm characteristics, or industry dummies) were statistically significant in this model. This implies that they do not have a measurable individual effect on market performance, at least in this sample.
+
+#### ROS Model:
+In contrast to the Tobin’s Q model, several industry dummies are highly significant in the ROS model:
+- **Womans_Clothing**, **Family_Clothing_Store**, **Shoe_Store**, **Drug_and_Proprietary_Stores**, **Misc_Shopping_Goods_Stores**, and **Hobby_Toy_and_Game_Shops** all have **positive and significant** effects on ROS.
+- For example, firms in the **Shoe Store** category have, on average, a ROS that is **8.17 points higher** than the reference group (Nonstore_Retailers).
+
+Marketing Investment and firm characteristics such as Firm Size or Leverage are **not significant** in this model.
+
+This suggests that **industry membership** is more important than internal firm metrics when explaining differences in accounting profitability (ROS).
+
+
+### iii
+#### Comparison Between the Tobin’s Q and ROS Models
+
+The two models lead to different conclusions about the drivers of firm performance, which is expected since they measure performance in different ways.
+
+**Tobin’s Q** is a market-based performance indicator, capturing how investors value the company relative to its assets. In this model, the only statistically significant predictor was **Marketing Investment**, suggesting that the market rewards firms that invest more in strategic marketing activities. None of the industry dummies were significant, which implies that the **market does not differentiate performance based on industry categories** as defined here.
+
+In contrast, **ROS** (Return on Sales) is an accounting-based measure of profitability. In this model, **Marketing Investment had no significant effect**, but several **industry dummies were highly significant**, showing that **profitability varies substantially by industry**. This means that **ROS is more influenced by what type of retail business the firm is in**, rather than how much it invests in marketing.
+
+The **Tobin’s Q model** had a better fit (**R² = 0.25**) than the ROS model (**R² = 0.13**), suggesting that the predictors used are more relevant for explaining market performance than accounting profitability in this sample.
+
+Overall, this comparison shows that **market value and accounting profit reflect different dimensions of performance**, and are driven by different factors.
+
+
+### iv 
+#### Recommendation: Should Firms Invest in Advertising or Marketing?
+
+Based on the regression results, we would recommend firms to **invest in marketing**, but **not necessarily in advertising alone**.
+
+In the Tobin’s Q model, **Marketing Investment** (defined as SG&A expenses relative to total assets) was the **only variable with a statistically significant and positive effect** on firm market value. This indicates that investors value firms that allocate resources to broader marketing-related activities, possibly because these reflect strategic positioning, customer relationship management, and brand development.
+
+However, **Advertising Intensity** (xad/sales) was **not significant in the Tobin’s Q model**, and was **excluded from the ROS model** due to a near-perfect negative correlation with ROS. This suggests that **advertising expenses alone do not have a consistent or positive measurable effect** on either market
+
+
+
+### v 
+#### Which Firms Perform Better?
+
+The answer depends on the performance metric considered.
+
+If we look at **Tobin’s Q**, which reflects how the stock market values a firm, the results suggest that **firms that invest more in marketing activities relative to their assets perform better**. Industry type did not play a significant role in explaining Tobin’s Q, indicating that market valuation is influenced more by internal strategic actions than by industry classification.
+
+On the other hand, when using **ROS (Return on Sales)** as the performance measure, we find that **industry membership is the most important factor**. Several specific retail categories, such as **Shoe Stores**, **Drug and Proprietary Stores**, and **Women’s Clothing**, are associated with significantly higher ROS compared to the reference group. In contrast, firm-level variables like marketing investment or firm size were not significant predictors of ROS.
+
+In summary:
+- **High Tobin’s Q firms** = those with **higher marketing investment**, regardless of industry.
+- **High ROS firms** = those in **specific retail industries**, regardless of internal firm strategy.
+
+This shows that the definition of “better performance” varies depending on whether we focus on **investor value** or **accounting profitability**.
+
+
+### vi
+#### Estimating Expected Performance for an Average Firm
+
+To estimate the expected performance for an ‘average’ firm, we use the coefficients from our two regression models and input the average values of each predictor.
+
+#### Tobin’s Q:
+Using the mean values from the dataset:
+- ad_intensity ≈ 0.06
+- marketing_investment ≈ 0.25
+- firm_size ≈ 3.35
+- liquidity ≈ 1.9
+- leverage ≈ 0.14
+- Industry dummies = 0 (we assume the average firm belongs to the reference group: Nonstore_Retailers)
+
+We plug these into the estimated equation (using the coefficients from the Tobin’s Q model):
+Tobin's Q ≈ Intercept + (0.3732 × marketing_investment) + (other variables × their means)
+
+Assuming the intercept is approximately **0.63** (from your model), we estimate:
+
+Tobin’s Q ≈ 0.63 + 0.3732 × 0.25 ≈ 0.63 + 0.0933 ≈ 0.7233
+
+
+#### ROS:
+For the ROS model, using:
+- marketing_investment ≈ 0.25
+- firm_size ≈ 3.35
+- liquidity ≈ 1.9
+- leverage ≈ 0.14
+- Industry dummies = 0 (Nonstore_Retailers is the baseline)
+
+With an intercept of approximately **-3.56**, and all coefficients being non-significant except the dummies, we estimate:
+ROS ≈ -3.56 + (0.25 × marketing_investment coefficient ≈ 1.22) ≈ -3.56 + 0.305 ≈ -3.255
+
+This negative ROS highlights that Nonstore_Retailers underperform compared to other industries in terms of profitability.
+
+### Conclusion
+- An average firm in this dataset is expected to have a **Tobin’s Q of ~0.72**, suggesting modest market valuation.
+- Its **expected ROS is negative (~ -3.26)** if it belongs to the reference industry (Nonstore Retailers), but likely much higher in industries such as Shoe Stores or Drug Stores.
+
+These estimates support earlier conclusions: **marketing investment improves market value**, while **industry plays a major role in profitability**.
+
+
+## PART 2 {.tabset}
+
+### i
+```{r}
+sic_time <- sic_filtered_clean 
+
+length(unique(sic_time$conml))
+
+years_per_firm <- sic_time %>%
+  group_by(conml) %>%
+  summarise(number_of_years = n()) 
+
+summary(years_per_firm$number_of_years)
+years_per_firm <- years_per_firm %>%
+  filter(number_of_years != 1)
+
+numeric_vars <- c("at", "ni", "sale", "xad", "xsga", "emp",
+                  "csho", "prcc_f", "act", "lct", "dltt", "ceq")
+
+sic_filtered_clean2 <- sic_filtered %>%
+  group_by(sic) %>%
+  mutate(across(all_of(numeric_vars), ~ ifelse(is.na(.), mean(., na.rm = TRUE), .))) %>%
+  ungroup()
+```
+check if the variables are changing throughout the years
+
+```{r}
+sd_check <- sic_filtered_clean %>%
+  group_by(conml) %>%
+  summarise(across(where(is.numeric), ~ sd(.x, na.rm = TRUE)))
+
+sd_check_zero_sd <- sd_check %>%
+  filter(if_any(where(is.numeric), ~ . == 0))
+
+zero_counts <- sd_check_zero_sd %>%
+  select(where(is.numeric)) %>%
+  summarise(across(everything(), ~ sum(. == 0, na.rm = TRUE)))
+zero_counts
+```
+
+--> most of the variables have small numbers of variables where the sd is 0. this means that they are not time - specific however since the numbers are so low, we can disregard this. the first two we can disregard since they dont change due to them specifying the company
+
+### ii
+#### Lead Variables
+
+```{r}
+sic_cleaned_new <- sic_filtered_clean %>%
+  arrange(conml, fyear)
+
+lead_variables <- sic_cleaned_new %>%
+  group_by(conml) %>%
+  mutate(
+    lead_tobins_q = lead(tobins_q, 1),
+    lead_ros = lead(ros, 1)
+  ) %>%
+  ungroup()
+```
+
+
+fill out NA with nearest year value
+```{r}
+lead_variables_new <- lead_variables %>%
+  group_by(conml) %>%
+  fill(lead_tobins_q, .direction = "down") %>% 
+  fill(lead_ros, .direction = "down") %>%
+  ungroup()
+```
+
+### iii
+#### Lag Variables
+
+```{r}
+lag_variables <- sic_cleaned_new %>%
+  arrange(conml, fyear) %>%
+  group_by(conml) %>%
+  mutate(
+    lag_xad = lag(xad, 1),
+    lag_xsga = lag(xsga, 1)
+  ) %>%
+  ungroup()
+
+lag_variables_new <- lag_variables %>%
+  group_by(conml) %>%
+  fill(lag_xad, .direction = "up") %>% 
+  fill(lag_xsga, .direction = "up") %>% 
+  ungroup()
+```
+
+### iv
+
+```{r}
+lead_clean <- lead_variables_new %>%
+  distinct(conml, fyear, .keep_all = TRUE)
+
+lag_clean <- lag_variables_new %>%
+  distinct(conml, fyear, .keep_all = TRUE)
+
+sic_model <- lead_clean %>%
+  left_join(
+    lag_clean %>%
+      select(conml, fyear, lag_xad, lag_xsga),  # only lag vars
+    by = c("conml", "fyear") )
+
+# Run Model 1: Tobin's Q Lead ~ variables
+model_lead_tobinsq <- lm(lead_tobins_q ~ xad + lag_xad + xsga + lag_xsga + firm_size + liquidity + leverage, data = sic_model)
+summary(model_lead_tobinsq)
+
+# Run Model 2: ROS Lead ~ variables (excluding xad to avoid multicollinearity)
+model_lead_ros <- lm(lead_ros ~ xsga + lag_xsga + firm_size + liquidity + leverage,
+                     data = sic_model)
+summary(model_lead_ros)
+```
+
+#### iv.i
+Which firms perform better?
+yes, the answer changed slightly with new insights from Part II.
+
+Part I findings (cross-sectional):
+Firms with higher marketing investment had higher Tobin’s Q (investor valuation).
+Firms in specific industries (e.g., Shoe Stores, Drug Stores) had higher ROS (accounting profitability).
+So: market value was firm strategy driven, profitability was industry driven.
+Part II findings (panel with time variation):
+Firms with high xsga (marketing spend) and prior-year marketing investment (lag_xsga) were significantly associated with higher future Tobin’s Q.
+For ROS, firm size, liquidity, and lagged marketing had positive effects—suggesting that better-managed, larger firms with consistent strategic marketing achieve better future profits.
+Firm-level consistency over time matters more than just industry membership.
+Conclusion:
+firms that consistently invest in marketing and are large/liquid perform better—both in terms of market valuation (Tobin’s Q) and, to a lesser extent, future profitability (ROS).
+
+➤ Would you recommend firms to invest in marketing?
+yes — even more confidently now.
+
+Part I: Marketing investment (xsga/at) was the only significant positive predictor of Tobin’s Q. But no effect on ROS.
+Part II: Marketing investment is positively associated with future Tobin’s Q.
+Interestingly, current xsga has a slightly negative effect on ROS, but lagged xsga is positive—suggesting short-term cost, long-term gain.
+
+Conclusion:
+
+firms should invest in marketing, but be aware the return **may come over time**. Marketing appears to be a strategic investment, not an instant profitability booster.
+
+### v 
+Conclusion and Recommendation – CASE 2
+The objective of this case was to analyze how marketing investments affect firm performance, both in terms of market value (Tobin’s Q) and accounting profitability (ROS), across selected retail industries. Using a combination of cross-sectional and panel data approaches, we identified clear patterns in how strategic resource allocation correlates with firm success.
+
+From Part I, we found that:
+
+Marketing Investment (SG&A as % of assets) is positively associated with Tobin’s Q, suggesting that investors reward strategic marketing.
+ROS, however, was driven more by industry membership than firm-level strategy, highlighting structural profitability differences across sectors like Shoe Stores or Drug Stores.
+In Part II, where we added lagged and lead variables, we gained deeper insight:
+
+Lagged marketing expenditures positively predicted future Tobin’s Q and future ROS, reinforcing the idea that marketing’s payoff is delayed, not immediate.
+Firm characteristics like size and liquidity also contributed to future profitability, emphasizing that operational health supports marketing effectiveness.
+
+Recommendation to Retailers in These Industries
+Retail firms—particularly in consumer-driven sectors like apparel, jewelry, and drugstores—should:
+
+Prioritize long-term marketing investments over short-term ad spikes.
+Understand that marketing is not a cost, but an investment—its value accrues over time, reflected in future firm value and sometimes future profitability.
+Invest in building organizational scale and liquidity, which strengthen the impact of marketing strategies.
+Use industry benchmarks to calibrate expectations—marketing won’t make an unprofitable industry suddenly profitable, but it can provide a competitive edge within that industry.
+
+
+### vi
+Model Reflection – How to Improve?
+While both Part I and Part II offered valuable insights, there are clear opportunities to enhance the models:
+
+Use Panel Regression (Fixed or Random Effects):
+Instead of aggregating to firm-level (Part I) or basic lead-lag OLS (Part II), we could apply panel regression models that control for unobserved firm-specific heterogeneity.
+This would more accurately isolate the causal impact of marketing.
+Include Time Fixed Effects:
+Economic cycles, industry trends, and inflation can affect firm performance across years. Controlling for year effects would help disentangle these external shocks.
+Instrumental Variables (IV):
+To better assess the causal effect of marketing investment, IV methods could be used if valid instruments (e.g., past policy changes or industry-level marketing shocks) can be found.
+Consider Interaction Terms:
+Test whether the effect of marketing investment differs by industry by including interaction terms (e.g., xsga * Drug_Store).
+Model non-linearity:
+The impact of marketing may be non-linear (e.g., diminishing returns). Including squared terms or spline regressions could reveal more complex relationships
+
+```{r}
+# List all the data frames you want to merge
+# Add a 'source' column to each data frame
+MasterSet <- sic_filtered_clean2 %>% 
+  full_join(lag_variables) %>% 
+  full_join(lead_variables)
+
+# inspect
+glimpse(MasterSet)
+
+# Export for Tableau (as CSV)
+write.csv(MasterSet, "aggregated_data.csv", row.names = FALSE)
+```
